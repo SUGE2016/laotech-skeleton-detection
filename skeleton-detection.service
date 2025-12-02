@@ -1,0 +1,16 @@
+[Unit]
+Description=骨架检测服务 (核心)
+After=network.target
+
+[Service]
+Type=simple
+User=xugang
+WorkingDirectory=/home/xugang/workspace/skeleton-detection/backend
+ExecStart=/usr/bin/python3 detection_service.py
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+{
+  "camera_id": 0,
+  "device_mode": "cpu",
+  "model_type": "s",
+  "api_url": "",
+  "api_token": " ",
+  "upload_interval": 1,
+  "model_path": null,
+  "web_port": 8080,
+  "detection_port": 8081,
+  "detection_service_url": "http://192.168.1.30:8081",
+  "detection_conf_threshold": 0.6,
+  "keypoint_conf_threshold": 0.6,
+  "min_keypoints": 4
+}
