@@ -2,7 +2,7 @@
   "camera_id": 0,
   "device_mode": "cpu",
   "model_type": "s",
-  "api_url": "",
+  "api_url": "http://120.55.168.102:5678/webhook/falldection",
   "api_token": " ",
   "upload_interval": 1,
   "model_path": null,

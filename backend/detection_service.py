@@ -146,7 +146,9 @@ def detection_loop():
                     frame_id += 1
                     current_frame_id = frame_id
                 
-                result = detector.format_result(detections, current_frame_id)
+                # 获取frame尺寸用于格式化结果
+                frame_shape = frame.shape if frame is not None else None
+                result = detector.format_result(detections, current_frame_id, frame_shape)
                 uploader.enqueue(result)
             
         except Exception as e:

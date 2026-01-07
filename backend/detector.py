@@ -1,6 +1,8 @@
 import os
 import warnings
 import logging
+import uuid
+import socket
 
 # 在导入ultralytics之前禁用所有警告（必须在最前面）
 os.environ['PYTHONWARNINGS'] = 'ignore'
@@ -143,11 +145,177 @@ class Detector:
             print(f"检测失败: {e}")
             return []
     
-    def format_result(self, detections: List[Dict[str, Any]], frame_id: int) -> Dict[str, Any]:
-        """格式化检测结果为上传格式"""
+    def _get_device_info(self) -> Dict[str, str]:
+        """获取设备信息"""
+        # 获取MAC地址（跨平台方法）
+        mac_addr = "00:00:00:00:00:00"
+        try:
+            import platform
+            if platform.system() == "Windows":
+                # Windows系统
+                import subprocess
+                result = subprocess.run(['getmac', '/FO', 'CSV', '/NH'], 
+                                      capture_output=True, text=True, timeout=2)
+                if result.returncode == 0:
+                    lines = result.stdout.strip().split('\n')
+                    for line in lines:
+                        if line and ',' in line:
+                            mac = line.split(',')[0].strip().replace('-', ':')
+                            if mac and mac != "00:00:00:00:00:00":
+                                mac_addr = mac
+                                break
+            else:
+                # Linux/Unix系统
+                import subprocess
+                try:
+                    # 尝试从/sys/class/net获取
+                    result = subprocess.run(['ip', 'link', 'show'], 
+                                          capture_output=True, text=True, timeout=2)
+                    if result.returncode == 0:
+                        for line in result.stdout.split('\n'):
+                            if 'link/ether' in line:
+                                parts = line.split()
+                                for i, part in enumerate(parts):
+                                    if part == 'link/ether' and i + 1 < len(parts):
+                                        mac_addr = parts[i + 1]
+                                        break
+                                if mac_addr != "00:00:00:00:00:00":
+                                    break
+                except:
+                    # 如果ip命令失败，使用uuid.getnode()
+                    mac = ':'.join(['{:02x}'.format((uuid.getnode() >> ele) & 0xff) 
+                                   for ele in range(0,8*6,8)][::-1])
+                    if mac and mac != "00:00:00:00:00:00":
+                        mac_addr = mac
+        except Exception as e:
+            # 如果所有方法都失败，使用uuid.getnode()作为后备
+            try:
+                mac = ':'.join(['{:02x}'.format((uuid.getnode() >> ele) & 0xff) 
+                               for ele in range(0,8*6,8)][::-1])
+                if mac and mac != "00:00:00:00:00:00":
+                    mac_addr = mac
+            except:
+                pass
+        
+        # 获取设备ID（基于MAC地址生成，16位十六进制）
+        device_id = mac_addr.replace(':', '').replace('-', '')[:16]
+        if len(device_id) < 16:
+            # 如果MAC地址不足16位，用0填充或生成固定ID
+            device_id = (device_id + "0000000000000000")[:16]
+        
         return {
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "frame_id": frame_id,
-            "detections": detections
+            "device_name": "skeleton-detection-system",
+            "device_id": device_id,
+            "mac_addr": mac_addr
+        }
+    
+    def format_result(self, detections: List[Dict[str, Any]], frame_id: int, frame_shape: tuple = None) -> Dict[str, Any]:
+        """格式化检测结果为新的API上传格式
+        
+        Args:
+            detections: 检测结果列表
+            frame_id: 帧ID
+            frame_shape: 帧尺寸 (height, width)
+        """
+        # 获取设备信息
+        device_info = self._get_device_info()
+        
+        # 获取时间戳（Unix秒级）
+        timestamp = int(time.time())
+        
+        # 获取图片尺寸
+        if frame_shape:
+            height, width = frame_shape[:2]
+        else:
+            width, height = 640, 480  # 默认尺寸
+        
+        # 生成唯一的image_id（基于时间戳和frame_id）
+        image_id = int(timestamp * 1000 + frame_id) % 1000000
+        
+        # 构建images数组
+        person_count = len(detections)
+        images = [{
+            "id": image_id,
+            "width": int(width),
+            "height": int(height),
+            "person_count": person_count,
+            "fall_detection_count": 0,  # 跌倒检测数量，暂时设为0
+            "has_fall": False  # 是否跌倒，暂时设为False
+        }]
+        
+        # 构建annotations数组
+        annotations = []
+        annotation_id_base = image_id * 1000
+        
+        for idx, detection in enumerate(detections):
+            annotation_id = annotation_id_base + idx
+            
+            # 转换bbox格式：从 {x1, y1, x2, y2} 到 [x, y, width, height]
+            bbox_old = detection.get("bbox", {})
+            x1 = bbox_old.get("x1", 0)
+            y1 = bbox_old.get("y1", 0)
+            x2 = bbox_old.get("x2", 0)
+            y2 = bbox_old.get("y2", 0)
+            
+            bbox_x = int(x1)
+            bbox_y = int(y1)
+            bbox_width = int(x2 - x1)
+            bbox_height = int(y2 - y1)
+            bbox = [bbox_x, bbox_y, bbox_width, bbox_height]
+            
+            # 转换keypoints格式：从对象数组到扁平化数组
+            # 新格式：每个关键点有 x, y, confidence 三个值，按顺序排列
+            # 必须包含所有17个关键点，按照KEYPOINT_NAMES的顺序
+            keypoints_flat = []
+            keypoints_list = detection.get("keypoints", [])
+            
+            # 创建一个字典，以关键点名称为键
+            kp_dict = {}
+            for kp in keypoints_list:
+                kp_name = kp.get("name", "")
+                if kp_name:
+                    kp_dict[kp_name] = kp
+            
+            num_keypoints = 0
+            # 按照KEYPOINT_NAMES的顺序处理所有17个关键点
+            for kp_name in KEYPOINT_NAMES:
+                if kp_name in kp_dict:
+                    kp = kp_dict[kp_name]
+                    x = int(kp.get("x", 0))
+                    y = int(kp.get("y", 0))
+                    # confidence转换为整数：0=不可见，1=可见但被遮挡，2=可见且未遮挡
+                    conf = kp.get("confidence", 0.0)
+                    if conf >= 0.5:
+                        confidence_int = 2 if conf >= 0.7 else 1
+                    else:
+                        confidence_int = 0
+                    
+                    keypoints_flat.extend([x, y, confidence_int])
+                    if confidence_int > 0:
+                        num_keypoints += 1
+                else:
+                    # 如果关键点不存在，填充0
+                    keypoints_flat.extend([0, 0, 0])
+            
+            annotations.append({
+                "id": annotation_id,
+                "image_id": image_id,
+                "category_id": 1,  # 人体类别ID固定为1
+                "bbox": bbox,
+                "keypoints": keypoints_flat,
+                "num_keypoints": num_keypoints
+            })
+        
+        # 构建最终的上传数据格式
+        return {
+            "timestamp": timestamp,
+            "device_info": device_info,
+            "detection_type": "coco_annotation",
+            "image_count": 1,
+            "annotation_count": len(annotations),
+            "coco_data": {
+                "images": images,
+                "annotations": annotations
+            }
         }
 
