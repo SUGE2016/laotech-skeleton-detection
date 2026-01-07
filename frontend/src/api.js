@@ -1,7 +1,7 @@
 import axios from 'axios';
 
-// 直接使用后端IP地址
-const API_BASE = 'http://192.168.1.30:8080';
+// 使用相对路径，自动适配当前访问的域名和端口
+const API_BASE = '';
 
 export const api = {
   getConfig: () => axios.get(`${API_BASE}/api/config`),

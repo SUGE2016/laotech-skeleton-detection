@@ -64,7 +64,7 @@ function App() {
 
     // 更新图片
     const updateImage = async () => {
-      const url = `http://192.168.1.30:8080/api/frame?t=${Date.now()}`;
+      const url = `/api/frame?t=${Date.now()}`;
       try {
         const response = await fetch(url);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);

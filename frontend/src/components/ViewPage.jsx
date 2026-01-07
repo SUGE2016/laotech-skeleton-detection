@@ -15,7 +15,7 @@ function ViewPage() {
 
     const updateImage = async () => {
       const timestamp = new Date().getTime();
-      const url = `http://192.168.1.30:8080/api/frame?t=${timestamp}`;
+      const url = `/api/frame?t=${timestamp}`;
       
       try {
         const response = await fetch(url);
